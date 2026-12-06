@@ -1,4 +1,4 @@
-apiVersion: apps/v1
+﻿apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rules
@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
         - name: app
-          image: ghcr.io/pe4ka88/rules:37897231c828b0a6f2d8f94b9ccbdf713da7e545
+          image: ghcr.io/pe4ka88/rules:broken
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -66,3 +66,4 @@ spec:
             limits:
               cpu: 300m
               memory: 256Mi
+
