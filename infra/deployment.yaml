@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rules
+  namespace: gitops35
+  labels:
+    app: rules
+    org.bstu.course: RSIOT
+    org.bstu.variant: "35"
+    org.bstu.student.id: "230254"
+    org.bstu.slug: 230254-v35
+  annotations:
+    org.bstu.github: pe4ka88
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: rules
+  template:
+    metadata:
+      labels:
+        app: rules
+        org.bstu.course: RSIOT
+        org.bstu.variant: "35"
+        org.bstu.student.id: "230254"
+        org.bstu.slug: 230254-v35
+      annotations:
+        org.bstu.github: pe4ka88
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/pe4ka88/rules:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8115
+          env:
+            - name: PORT
+              value: "8115"
+            - name: APP_NAME
+              value: rules
+            - name: APP_VERSION
+              value: "0.1.0"
+            - name: STU_ID
+              value: "230254"
+            - name: STU_VARIANT
+              value: "35"
+            - name: ALERT_THRESHOLD_C
+              value: "28"
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
