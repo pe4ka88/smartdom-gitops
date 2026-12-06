@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
         - name: app
-          image: ghcr.io/pe4ka88/rules:a028951c5838c1ce3c43da8767c4bc687df9199d
+          image: ghcr.io/pe4ka88/rules:9dce154d69abfcaedfdffd91caf304b2de2680f7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
