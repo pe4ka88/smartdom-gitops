@@ -1,11 +1,11 @@
-﻿"""РЎРµСЂРІРёСЃ В«РЎРјР°СЂС‚Р”РѕРјВ» (Р›Р  в„–5, РІР°СЂРёР°РЅС‚ в„–35): РєРѕРЅС‚СЂРѕР»СЊ С‚РµРјРїРµСЂР°С‚СѓСЂС‹ РїРѕРјРµС‰РµРЅРёСЏ.
+"""Сервис «СмартДом» (ЛР №5, вариант №35): контроль температуры помещения.
 
-Stateless HTTP-СЃРµСЂРІРёСЃ РЅР° СЃС‚Р°РЅРґР°СЂС‚РЅРѕР№ Р±РёР±Р»РёРѕС‚РµРєРµ Python.
-  GET /              - РёРЅС„РѕСЂРјР°С†РёСЏ Рѕ СЃРµСЂРІРёСЃРµ Рё РїРѕРґРµ
-  GET /alert?temp=N  - С‚СЂРµРІРѕРіР°, РµСЃР»Рё N Р±РѕР»СЊС€Рµ РїРѕСЂРѕРіР° ALERT_THRESHOLD_C
-  GET /health/live   - liveness: Р¶РёРІ Р»Рё СЃР°Рј РїСЂРѕС†РµСЃСЃ (Р‘Р” Рё Р·Р°РІРёСЃРёРјРѕСЃС‚Рё РќР• РїСЂРѕРІРµСЂСЏРµРј)
-  GET /health/ready  - readiness: РїСЂРѕРіСЂРµР»СЃСЏ Рё РЅРµ РѕСЃС‚Р°РЅР°РІР»РёРІР°РµС‚СЃСЏ Р»Рё
-РљРѕРЅС„РёРіСѓСЂР°С†РёСЏ - С‚РѕР»СЊРєРѕ РёР· ENV (ConfigMap/Secret РїСЂРѕР±СЂР°СЃС‹РІР°СЋС‚СЃСЏ Kubernetes'РѕРј).
+Stateless HTTP-сервис на стандартной библиотеке Python.
+  GET /              - информация о сервисе и поде
+  GET /alert?temp=N  - тревога, если N больше порога ALERT_THRESHOLD_C
+  GET /health/live   - liveness: жив ли сам процесс (БД и зависимости НЕ проверяем)
+  GET /health/ready  - readiness: прогрелся и не останавливается ли
+Конфигурация - только из ENV (ConfigMap/Secret пробрасываются Kubernetes'ом).
 """
 import json
 import logging
@@ -24,7 +24,7 @@ STU_ID = os.getenv("STU_ID", "unknown")
 STU_VARIANT = os.getenv("STU_VARIANT", "unknown")
 WARMUP_SECONDS = float(os.getenv("WARMUP_SECONDS", "3"))
 THRESHOLD_RAW = os.getenv("ALERT_THRESHOLD_C", "30")
-HAS_SECRET = bool(os.getenv("DB_PASSWORD"))  # СЃР°Рј РїР°СЂРѕР»СЊ РЅРёРіРґРµ РЅРµ Р»РѕРіРёСЂСѓРµРј
+HAS_SECRET = bool(os.getenv("DB_PASSWORD"))  # сам пароль нигде не логируем
 POD = socket.gethostname()
 
 START = time.monotonic()
@@ -37,11 +37,11 @@ try:
     THRESHOLD = float(THRESHOLD_RAW)
 except ValueError:
     THRESHOLD = 30.0
-    log.warning("ALERT_THRESHOLD_C=%r РЅРµ С‡РёСЃР»Рѕ, Р±РµСЂС‘Рј 30", THRESHOLD_RAW)
+    log.warning("ALERT_THRESHOLD_C=%r не число, берём 30", THRESHOLD_RAW)
 
 
 def is_alert(temp: float, threshold: float) -> bool:
-    """Р§РёСЃС‚Р°СЏ С„СѓРЅРєС†РёСЏ: С‚СЂРµРІРѕРіР°, РµСЃР»Рё С‚РµРјРїРµСЂР°С‚СѓСЂР° РІС‹С€Рµ РїРѕСЂРѕРіР°."""
+    """Чистая функция: тревога, если температура выше порога."""
     return temp > threshold
 
 
@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 temp = float(raw)
             except (TypeError, ValueError):
-                self._send(400, {"error": "РЅСѓР¶РµРЅ РїР°СЂР°РјРµС‚СЂ temp=<С‡РёСЃР»Рѕ>"})
+                self._send(400, {"error": "нужен параметр temp=<число>"})
                 return
             self._send(200, {"temp_c": temp, "threshold_c": THRESHOLD,
                              "alert": is_alert(temp, THRESHOLD), "pod": POD})
@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not found"})
 
     def log_message(self, fmt, *args) -> None:
-        # РїСЂРѕР±С‹ РґС‘СЂРіР°СЋС‚ /health/* РєР°Р¶РґС‹Рµ РЅРµСЃРєРѕР»СЊРєРѕ СЃРµРєСѓРЅРґ - РЅРµ Р·Р°СЃРѕСЂСЏРµРј Р»РѕРі
+        # пробы дёргают /health/* каждые несколько секунд - не засоряем лог
         if not self.path.startswith("/health/"):
             log.info("%s %s", self.address_string(), fmt % args)
 
@@ -91,23 +91,23 @@ def main() -> None:
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
 
     def on_signal(signum, _frame) -> None:
-        log.info("РїРѕР»СѓС‡РµРЅ СЃРёРіРЅР°Р» %s, РѕСЃС‚Р°РЅР°РІР»РёРІР°РµРјСЃСЏ (graceful shutdown)",
+        log.info("получен сигнал %s, останавливаемся (graceful shutdown)",
                  signal.Signals(signum).name)
-        shutting_down.set()  # readiness СЃСЂР°Р·Сѓ СЃС‚Р°РЅРµС‚ 503
-        # shutdown() РЅРµР»СЊР·СЏ РІС‹Р·С‹РІР°С‚СЊ РёР· РїРѕС‚РѕРєР°, РєРѕС‚РѕСЂС‹Р№ РєСЂСѓС‚РёС‚ serve_forever()
+        shutting_down.set()  # readiness сразу станет 503
+        # shutdown() нельзя вызывать из потока, который крутит serve_forever()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
 
-    log.info("СЃС‚Р°СЂС‚ СЃРµСЂРІРёСЃР° %s РІРµСЂСЃРёРё %s, pod=%s, РїРѕСЂС‚=%d", APP_NAME, APP_VERSION, POD, PORT)
+    log.info("старт сервиса %s версии %s, pod=%s, порт=%d", APP_NAME, APP_VERSION, POD, PORT)
     log.info("STU_ID=%s STU_VARIANT=%s", STU_ID, STU_VARIANT)
-    log.info("ALERT_THRESHOLD_C=%s (РёР· ConfigMap)", THRESHOLD)
-    log.info("DB_PASSWORD РёР· Secret: %s", "Р·Р°РґР°РЅ" if HAS_SECRET else "РќР• Р·Р°РґР°РЅ")
+    log.info("ALERT_THRESHOLD_C=%s (из ConfigMap)", THRESHOLD)
+    log.info("DB_PASSWORD из Secret: %s", "задан" if HAS_SECRET else "НЕ задан")
 
     server.serve_forever()
     server.server_close()
-    log.info("СЃРµСЂРІРёСЃ РѕСЃС‚Р°РЅРѕРІР»РµРЅ РєРѕСЂСЂРµРєС‚РЅРѕ")
+    log.info("сервис остановлен корректно")
 
 
 if __name__ == "__main__":
